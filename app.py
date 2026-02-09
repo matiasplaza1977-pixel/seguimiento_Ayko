@@ -103,24 +103,34 @@ with st.sidebar:
     st.markdown("---")
 
     st.subheader("📂 Cargar Datos")
-    archivo_carga = st.file_uploader("Sube tu Excel", type=["xlsx"])
+    # Agregamos 'key' para controlar mejor el estado del widget
+    archivo_carga = st.file_uploader("Sube tu Excel", type=["xlsx"], key="file_uploader")
 
     if archivo_carga is not None:
-        try:
-            df_temp = pd.read_excel(archivo_carga)
-            if 'Progreso' in df_temp.columns:
-                df_temp['Progreso'] = pd.to_numeric(df_temp['Progreso'], errors='coerce').fillna(0)
+        with st.spinner("Procesando archivo..."):
+            try:
+                df_temp = pd.read_excel(archivo_carga)
+                
+                # Limpieza de columna Progreso
+                if 'Progreso' in df_temp.columns:
+                    df_temp['Progreso'] = pd.to_numeric(df_temp['Progreso'], errors='coerce').fillna(0)
 
-            columnas_archivo = df_temp.columns.tolist()
-            if all(col in columnas_archivo for col in ["Sigest", "Estado", "Progreso"]):
-                st.session_state.df_proyectos = df_temp
-                st.success("¡Datos cargados correctamente!")
-                st.rerun()
-            else:
-                st.error(
-                    "El archivo no parece tener el formato correcto (Faltan columnas clave: Sigest, Estado, Progreso).")
-        except Exception as e:
-            st.error(f"Error al leer el archivo: {e}")
+                # --- NUEVO: Asegurar que todas las columnas requeridas existan ---
+                # Si el Excel no trae "Postacion" u otra columna, la agregamos vacía para evitar errores
+                for col in columnas_requeridas:
+                    if col not in df_temp.columns:
+                        df_temp[col] = ""
+
+                # Validación básica
+                if all(col in df_temp.columns for col in ["Sigest", "Estado", "Progreso"]):
+                    st.session_state.df_proyectos = df_temp
+                    st.success("¡Datos cargados correctamente!")
+                    # ELIMINADO st.rerun() para evitar el bucle infinito/congelamiento
+                else:
+                    st.error(
+                        "El archivo no parece tener el formato correcto (Faltan columnas clave: Sigest, Estado, Progreso).")
+            except Exception as e:
+                st.error(f"Error al leer el archivo: {e}")
 
     st.markdown("---")
 
@@ -274,7 +284,6 @@ df_viz = df.copy()
 
 if not df_viz.empty:
     # --- ELIMINAR DUPLICADOS PARA EVITAR VARIAS BARRAS POR SIGEST ---
-    # Nos quedamos con la última fila registrada para cada Sigest
     df_plot = df_viz.drop_duplicates(subset=['Sigest'], keep='last')
 
 
@@ -284,7 +293,7 @@ if not df_viz.empty:
             return "Terminado (100%)"
         elif row['Estado'] == "Detenido":
             return "Detenido"
-        elif row['Estado'] == "En Progreso":  # Corregido para coincidir exactamente
+        elif row['Estado'] == "En Progreso":  
             return "En Progreso"
         else:
             return "Iniciado"
@@ -320,23 +329,22 @@ if not df_viz.empty:
             margin=dict(l=30, r=10, t=40, b=10),
             xaxis_title="",
             yaxis_title="",
-            showlegend=False,  # Sin filtros/leyenda
-            xaxis=dict(showgrid=False),  # Quitar rejilla vertical para simplicidad
-            yaxis=dict(showgrid=False)  # Quitar rejilla horizontal
+            showlegend=False, 
+            xaxis=dict(showgrid=False),
+            yaxis=dict(showgrid=False)
         )
 
-        # Texto DENTRO de la barra (blanco para contraste)
+        # Texto DENTRO de la barra
         fig_avance.update_traces(
             textposition='inside',
             textfont=dict(color='white', size=11),
-            insidetextanchor='end'  # Alinear a la derecha dentro de la barra
+            insidetextanchor='end' 
         )
 
         st.plotly_chart(fig_avance, use_container_width=True)
 
     with col_g2:
         st.markdown("### Distribución por Estado")
-        # Para el conteo usamos todos los datos (aunque haya duplicados en Sigest)
         estado_counts = df_viz['Estado'].value_counts().reset_index()
         estado_counts.columns = ['Estado', 'Cantidad']
 
